@@ -1,0 +1,11 @@
+Dodawaj części do firmowego katalogu w Attricat bezpośrednio ze strony dostawcy.
+
+Dodając łożysko 6205-2RS, zapisz w jednym rekordzie jego nazwę, numer części i link do oferty. Dołącz zrzut ekranu z rysunkiem technicznym lub kartę katalogową z komputera. Jeśli schemat zawiera pola relacji, powiąż łożysko z dostawcą i maszynami, do których pasuje.
+
+Otwórz rozszerzenie i wybierz schemat. Dla każdego pola wskaż, skąd pobrać dane. Nazwę części możesz wziąć z tytułu strony, do notatki skopiować zaznaczony tekst, a numer części odczytać za pomocą selektora CSS.
+
+Rozszerzenie zapamięta ustawienia dla tej witryny i schematu. Na stronie kolejnego produktu otwórz rozszerzenie i sprawdź, jak uzupełniło pola. Ustawienia możesz też zapisać jako szablon i udostępnić jego kopię zespołowi.
+
+Potrzebujesz konta w Attricat, opublikowanego schematu i uprawnień do tworzenia rekordów. Podaj adres swojej instancji i zaloguj się w przeglądarce. Szkice pozostają w przeglądarce. Gdy tworzysz rekord, rozszerzenie wysyła dane z pól i załączniki do Attricat.
+
+Rozszerzenie działa po polsku i angielsku.

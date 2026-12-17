@@ -2,7 +2,7 @@ import { build } from 'esbuild';
 import { cpSync, writeFileSync, rmSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import pkg from './package.json' with { type: 'json' };
-const icons = Object.fromEntries([16, 32, 48, 128].map((s) => [s, `icons/${s}.png`]));
+const icons = Object.fromEntries([16, 32, 48, 64, 128].map((s) => [s, `icons/${s}.png`]));
 for (const target of ['chromium', 'firefox']) {
   const ff = target === 'firefox',
     outdir = `dist/${target}`;
@@ -23,11 +23,13 @@ for (const target of ['chromium', 'firefox']) {
   for (const logo of ['mark', 'mark-dark'])
     cpSync(`design/assets/logos/${logo}.svg`, `${outdir}/${logo}.svg`);
   cpSync('popup.html', `${outdir}/popup.html`);
+  cpSync('_locales', `${outdir}/_locales`, { recursive: true });
   const manifest = {
     manifest_version: 3,
     name: 'Attricat Web Clipper',
     version: pkg.version,
-    description: 'Create Attricat records from the current page on your own Attricat instance.',
+    default_locale: 'en',
+    description: '__MSG_description__',
     icons,
     action: { default_popup: 'popup.html', default_icon: icons },
     permissions: ['activeTab', 'scripting', 'storage', 'alarms', 'cookies'],

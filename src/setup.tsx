@@ -18,6 +18,7 @@ export function Connect({
     [error, fail] = useState(initialError),
     [busy, wait] = useState(false);
   const signIn = error.startsWith('401');
+  const opening = !initial || url.trim().replace(/\/+$/, '') !== initial;
   async function proceed() {
     fail('');
     wait(true);
@@ -28,10 +29,14 @@ export function Connect({
       } catch {
         throw Error(
           t(
-            'Use your Attricat HTTPS address, without credentials or a query.',
-            'Podaj adres HTTPS Attricat bez danych logowania i zapytania.',
+            'Enter an HTTPS address without a username, password, query (?) or fragment (#).',
+            'Podaj adres HTTPS bez loginu, hasła, parametrów (?) ani fragmentu (#).',
           ),
         );
+      }
+      if (opening) {
+        await call('openInstance', { base });
+        return;
       }
       if (!(await ext.permissions.request({ origins: [grant(base)] })))
         throw Error(
@@ -40,7 +45,9 @@ export function Connect({
             'Zezwól na dostęp do witryny Attricat.',
           ),
         );
-      connected(await call('connect', { base }));
+      const account = await call('identity');
+      if (!account) throw Error(t('Reopen the clipper.', 'Otwórz rozszerzenie ponownie.'));
+      connected(account);
     } catch (e) {
       fail(e instanceof Error ? e.message : String(e));
     } finally {
@@ -56,12 +63,17 @@ export function Connect({
       }}
     >
       <div>
-        <h1>{t('Where is your Attricat?', 'Gdzie jest Twój Attricat?')}</h1>
+        <h1>{t('Connect to Attricat', 'Połącz z Attricat')}</h1>
         <p>
-          {t(
-            'Enter your instance address, including any port or installation path. The clipper uses your existing sign-in on this site.',
-            'Wpisz adres swojej instancji, w tym port lub ścieżkę instalacji. Rozszerzenie używa bieżącej sesji w tej witrynie.',
-          )}
+          {opening
+            ? t(
+                'Enter your Attricat URL. When the new tab opens, sign in and reopen the clipper.',
+                'Wpisz adres Attricat. Zaloguj się w nowej karcie i ponownie otwórz rozszerzenie.',
+              )
+            : t(
+                'After signing in, allow the clipper to access your Attricat site.',
+                'Po zalogowaniu zezwól rozszerzeniu na dostęp do witryny Attricat.',
+              )}
         </p>
       </div>
       <TextField
@@ -85,7 +97,11 @@ export function Connect({
           </Button>
         )}
         <Primary type="submit" disabled={busy} endIcon={<ArrowRight />}>
-          {signIn ? t('Retry', 'Ponów') : t('Connect', 'Połącz')}
+          {opening
+            ? t('Open Attricat', 'Otwórz Attricat')
+            : signIn
+              ? t('Retry', 'Ponów')
+              : t('Connect', 'Połącz')}
         </Primary>
       </div>
     </form>

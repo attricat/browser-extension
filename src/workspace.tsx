@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Button, LinearProgress, TextField } from '@mui/material';
 import {
   ArrowLeft,
@@ -14,6 +14,7 @@ import { call, documentKey, ext, get, set, type Library } from './browser.ts';
 import {
   editable,
   MAX_DRAFT,
+  mapping,
   prepare,
   quick,
   repair,
@@ -40,10 +41,27 @@ import { Mapping, problem, Relationships, Scalar, sourceName } from './fields.ts
 import { Files } from './files.tsx';
 import { Sharing } from './sharing.tsx';
 
-type Prefs = { captures: Template[]; last?: string; shared?: string };
+type Prefs = { captures: Template[]; last?: string; lastBlueprint?: string; shared?: string };
 type Form = { d: Definition; draft: Draft; results: Record<string, Result> };
 const empty: Prefs = { captures: [] };
-export function Workspace({ account, disconnect }: { account: Identity; disconnect: () => void }) {
+function validSource(r: Rule) {
+  return (
+    sources(r.type).includes(r.source) &&
+    (!['css', 'attribute', 'image'].includes(r.source) || !!r.param.trim()) &&
+    (r.source !== 'attribute' || !!r.attribute.trim())
+  );
+}
+export function Workspace({
+  account,
+  disconnect,
+  locale,
+  switcher,
+}: {
+  account: Identity;
+  disconnect: () => void;
+  locale: 'en' | 'pl';
+  switcher: ReactNode;
+}) {
   const { scope, base, user } = account,
     localKey = 'prefs:' + scope;
   const [page, setPage] = useState<Page>(),
@@ -57,7 +75,8 @@ export function Workspace({ account, disconnect }: { account: Identity; disconne
     [editing, edit] = useState(false),
     [errors, invalid] = useState<string[]>([]),
     [mapped, map] = useState('');
-  const key = useRef(''),
+  const overrides = useRef<Rule[]>([]),
+    key = useRef(''),
     revision = useRef(0);
   const translate = (s: string) =>
     s.replace(/\{\{([^{}]+)\}\}/g, (_, k: string) =>
@@ -120,17 +139,43 @@ export function Workspace({ account, disconnect }: { account: Identity; disconne
   function update(capture: Template) {
     if (form) write({ ...form.draft, capture });
   }
+  function sourceKey(p: Page, blueprint: string, captureId?: string) {
+    return 'sources:' + JSON.stringify([scope, new URL(p.url).hostname, blueprint, captureId]);
+  }
+  function remember(field: string, item?: Rule) {
+    if (!page || !d || editing) return;
+    if (item && (!mapping.safeParse(item).success || !validSource(item))) return;
+    const rules = overrides.current.filter((r) => r.field !== field);
+    if (item) rules.push(item);
+    overrides.current = rules;
+    const k = sourceKey(page, d.blueprint.id, saved?.id);
+    void (rules.length ? set(k, rules, ext.storage.local) : ext.storage.local.remove(k)).catch(
+      report,
+    );
+  }
   async function open(code: string, p: Page, capture?: Template, restore?: Draft) {
     const d = await call('definition', { code }, scope);
     if (d.owner)
       throw Error(
         t(
-          'Owned records must be created with their owner.',
-          'Rekord podrzędny wymaga właściciela.',
+          'Create this record from its parent record in Attricat.',
+          'Utwórz ten rekord w rekordzie nadrzędnym w Attricat.',
         ),
       );
-    const original = capture ?? quick(d),
-      current = repair(d, original);
+    let original = capture ?? quick(d);
+    const k = sourceKey(p, d.blueprint.id, capture?.name ? capture.id : undefined);
+    const remembered = (await get<Rule[]>(k, ext.storage.local)) ?? [];
+    const attrs = editable(d);
+    overrides.current = remembered.filter((r) =>
+      attrs.some((a) => a.code === r.field && a.value_type === r.type),
+    );
+    // Drafts already have their own rules and values. Only seed fresh forms.
+    if (!restore) {
+      const rules = new Map(original.rules.map((r) => [r.field, r]));
+      for (const r of overrides.current) rules.set(r.field, r);
+      original = { ...original, rules: [...rules.values()] };
+    }
+    const current = repair(d, original);
     const changed =
       original.version !== current.version ||
       JSON.stringify(original.rules) !== JSON.stringify(current.rules);
@@ -153,16 +198,14 @@ export function Workspace({ account, disconnect }: { account: Identity; disconne
     if (changed)
       report(
         t(
-          'Blueprint changed. Review mappings and save the capture again.',
-          'Schemat zmienił się. Sprawdź mapowania i zapisz ponownie.',
+          'The blueprint changed. Check the field sources and save the capture again.',
+          'Schemat się zmienił. Sprawdź źródła pól i zapisz szablon ponownie.',
         ),
       );
   }
-  async function start() {
+  async function start(lib: Library) {
     const pref = (await get<Prefs>(localKey, ext.storage.local)) ?? empty;
     settings(pref);
-    const lib = await call('catalog', {}, scope);
-    catalog(lib);
     let p: Page;
     try {
       p = await active();
@@ -186,6 +229,10 @@ export function Workspace({ account, disconnect }: { account: Identity; disconne
       await open(draft.capture.blueprint, p, draft.capture, draft);
       return;
     }
+    if (pref.lastBlueprint && lib.list.some((b) => b.code === pref.lastBlueprint)) {
+      await open(pref.lastBlueprint, p);
+      return;
+    }
     const host = new URL(p.url).hostname;
     const eligible = pref.captures.filter((c) => !c.host || c.host === host);
     const best =
@@ -196,7 +243,18 @@ export function Workspace({ account, disconnect }: { account: Identity; disconne
     if (best) await open(best.blueprint, p, best);
   }
   useEffect(() => {
-    void run(start);
+    let cancelled = false;
+    void run(async () => {
+      const lib = await call('catalog', { locale }, scope);
+      if (cancelled) return;
+      catalog(lib);
+      if (!page) await start(lib);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [locale]);
+  useEffect(() => {
     const listener = (changes: Record<string, chrome.storage.StorageChange>, area: string) => {
       if (area === 'session' && key.current && changes[key.current + ':job'])
         status(changes[key.current + ':job'].newValue as Job | undefined);
@@ -230,7 +288,7 @@ export function Workspace({ account, disconnect }: { account: Identity; disconne
     void run(async () => {
       await ext.storage.session.remove(key.current + ':job');
       await open(code, page, cap);
-      persist({ ...prefs, last: cap?.id });
+      persist({ ...prefs, last: cap?.id, lastBlueprint: cap ? undefined : code });
     });
   }
   function remove() {
@@ -264,19 +322,17 @@ export function Workspace({ account, disconnect }: { account: Identity; disconne
     const parsed = template.safeParse({ ...capture, host: capture.host.trim().toLowerCase() });
     if (!parsed.success)
       throw Error(
-        t('Provide a name and check source lengths.', 'Podaj nazwę i sprawdź długości źródeł.'),
+        t('Check the capture name and field settings.', 'Sprawdź nazwę szablonu i ustawienia pól.'),
       );
     const cap = parsed.data;
     if (cap.host && !/^[a-z0-9.-]+$/.test(cap.host))
-      throw Error(t('Enter a hostname without a path.', 'Wpisz nazwę hosta bez ścieżki.'));
-    if (
-      cap.rules.some(
-        (r) =>
-          !sources(r.type).includes(r.source) ||
-          (['css', 'attribute', 'image'].includes(r.source) && !r.param.trim()) ||
-          (r.source === 'attribute' && !r.attribute.trim()),
-      )
-    )
+      throw Error(
+        t(
+          'Enter only the domain, e.g. news.example.com.',
+          'Wpisz samą domenę, np. news.example.com.',
+        ),
+      );
+    if (!cap.rules.every(validSource))
       throw Error(t('Check each source and selector.', 'Sprawdź źródła i selektory.'));
     const results = await readPage(page, cap.rules),
       values = { ...form.draft.values };
@@ -288,10 +344,13 @@ export function Workspace({ account, disconnect }: { account: Identity; disconne
       )
         values[r.field] = results[r.field].text;
     if (!save({ ...form, results, draft: { ...form.draft, capture: cap, values } })) return;
+    overrides.current = [];
+    await ext.storage.local.remove(sourceKey(page, form.d.blueprint.id, cap.id));
     persist({
       ...prefs,
       captures: [...prefs.captures.filter((c) => c.id !== cap.id), cap],
       last: cap.id,
+      lastBlueprint: undefined,
     });
     invalid([]);
     edit(false);
@@ -334,6 +393,7 @@ export function Workspace({ account, disconnect }: { account: Identity; disconne
     });
   }
   const pending = job?.state === 'saving';
+  const instanceLink = { href: `${base}/`, target: '_blank', rel: 'noopener noreferrer' };
   return (
     <>
       <header className="row">
@@ -345,7 +405,7 @@ export function Workspace({ account, disconnect }: { account: Identity; disconne
         <div className="grow">
           <h1>{config ? t('Settings', 'Ustawienia') : t('Create record', 'Utwórz rekord')}</h1>
           <small>
-            {user.workspace_name} · {new URL(base).host}
+            {user.workspace_name} · <a {...instanceLink}>{new URL(base).host}</a>
           </small>
         </div>
         {!pending && (
@@ -374,7 +434,9 @@ export function Workspace({ account, disconnect }: { account: Identity; disconne
           <>
             <div className="stack tight inset">
               <strong>{user.display_name || user.email}</strong>
-              <small>{base}</small>
+              <small>
+                <a {...instanceLink}>{base}</a>
+              </small>
               <Button
                 onClick={() =>
                   run(async () => {
@@ -388,11 +450,12 @@ export function Workspace({ account, disconnect }: { account: Identity; disconne
               </Button>
               <small>
                 {t(
-                  'Clears drafts without signing you out of Attricat. Saved captures are kept.',
-                  'Usuwa szkice bez wylogowania z Attricat. Zapisane szablony pozostają.',
+                  'Disconnecting deletes your drafts. You keep your saved captures and stay signed in to Attricat.',
+                  'Rozłączenie usuwa szkice. Nie usuwa szablonów ani nie wylogowuje z Attricat.',
                 )}
               </small>
             </div>
+            {switcher}
             <Sharing
               scope={scope}
               options={options}
@@ -421,7 +484,7 @@ export function Workspace({ account, disconnect }: { account: Identity; disconne
               </Button>
               <Primary
                 endIcon={<ExternalLink />}
-                onClick={() => ext.tabs.create({ url: `${base}/records/${job.id}` })}
+                onClick={() => ext.tabs.create({ url: `${base}/records/${job.id}`, active: true })}
               >
                 {t('Open record', 'Otwórz rekord')}
               </Primary>
@@ -431,8 +494,8 @@ export function Workspace({ account, disconnect }: { account: Identity; disconne
           <>
             <p role="alert">
               {t(
-                'Could not confirm creation. Check Attricat before starting over. No automatic retry.',
-                'Nie udało się potwierdzić zapisu. Sprawdź Attricat przed ponowną próbą.',
+                'The record may already exist. Check Attricat before trying again. The clipper won’t retry automatically.',
+                'Rekord mógł już powstać. Sprawdź to w Attricat przed kolejną próbą. Rozszerzenie nie ponowi próby automatycznie.',
               )}
             </p>
             <Button onClick={() => run(() => reset())}>{t('Start over', 'Zacznij od nowa')}</Button>
@@ -440,26 +503,26 @@ export function Workspace({ account, disconnect }: { account: Identity; disconne
         ) : page && !busy ? (
           <>
             {job?.state === 'error' && <div role="alert">{errorText(job.message)}</div>}
-            {prefs.captures.length > 0 && (
+            {!form && prefs.captures.length > 0 && (
               <Finder
                 label={t('Saved capture', 'Zapisany szablon')}
                 options={prefs.captures.map((c) => [c.id, c.name + (c.host ? ' · ' + c.host : '')])}
-                value={saved?.id ?? ''}
+                value=""
                 onChange={(id) => {
                   const c = prefs.captures.find((x) => x.id === id)!;
                   choose(c.blueprint, c);
                 }}
               />
             )}
-            {!saved && (
+            {!form && (
               <Finder
                 label={t('Blueprint', 'Schemat')}
                 options={options}
-                value={capture?.blueprint ?? ''}
+                value=""
                 onChange={(code) => choose(code)}
               />
             )}
-            {!options.length && (
+            {!form && !options.length && (
               <p>
                 {t(
                   'No published blueprints. Check permissions.',
@@ -470,7 +533,13 @@ export function Workspace({ account, disconnect }: { account: Identity; disconne
             {form && d && draft && capture && (
               <>
                 <div className="row">
-                  {saved && <strong className="grow">{translate(d.blueprint.name)}</strong>}
+                  <Button startIcon={<ArrowLeft />} onClick={() => run(() => reset())}>
+                    {t('Change blueprint', 'Zmień schemat')}
+                  </Button>
+                  <strong className="grow">{translate(d.blueprint.name)}</strong>
+                </div>
+                <div className="row">
+                  {saved && <span className="grow">{saved.name}</span>}
                   <Button
                     startIcon={<Settings2 />}
                     onClick={() => {
@@ -506,7 +575,7 @@ export function Workspace({ account, disconnect }: { account: Identity; disconne
                   )}
                   {saved && !editing && (
                     <Button onClick={() => choose(capture.blueprint)}>
-                      {t('One-off', 'Jednorazowo')}
+                      {t('Use blueprint', 'Użyj schematu')}
                     </Button>
                   )}
                 </div>
@@ -519,8 +588,8 @@ export function Workspace({ account, disconnect }: { account: Identity; disconne
                     />
                     <TextField
                       label={t(
-                        'Suggest on this host (optional)',
-                        'Sugeruj na hoście (opcjonalnie)',
+                        'Suggest on this domain (optional)',
+                        'Sugeruj w tej domenie (opcjonalnie)',
                       )}
                       placeholder={new URL(page.url).hostname}
                       value={capture.host}
@@ -528,8 +597,8 @@ export function Workspace({ account, disconnect }: { account: Identity; disconne
                     />
                     <small>
                       {t(
-                        'Only fixed values, selectors and field settings are saved.',
-                        'Zapisywane są tylko stałe, selektory i ustawienia pól.',
+                        'Save field settings, selectors and fixed values without the data you entered in the record.',
+                        'Zapisz ustawienia pól, selektory i stałe wartości bez danych wpisanych do rekordu.',
                       )}
                     </small>
                   </>
@@ -583,12 +652,13 @@ export function Workspace({ account, disconnect }: { account: Identity; disconne
                       {(editing || mapped === field) && (
                         <Mapping
                           item={r}
-                          update={(item) =>
+                          update={(item) => {
                             update({
                               ...capture,
                               rules: capture.rules.map((x) => (x === r ? item : x)),
-                            })
-                          }
+                            });
+                            remember(field, item);
+                          }}
                           move={(by) => {
                             const pos = i + by;
                             if (pos < 0 || pos >= capture.rules.length) return;
@@ -601,6 +671,7 @@ export function Workspace({ account, disconnect }: { account: Identity; disconne
                             isRequired
                               ? undefined
                               : () => {
+                                  remember(field);
                                   const values = { ...draft.values };
                                   delete values[field];
                                   write({
@@ -696,7 +767,7 @@ export function Workspace({ account, disconnect }: { account: Identity; disconne
       {page && !config && form && !busy && (!job || job.state === 'error') && (
         <footer className="row">
           <small className="grow">
-            {draft!.changed.length} {t('changed', 'zmieniono')}
+            {t('Fields edited', 'Zmienione pola')}: {draft!.changed.length}
           </small>
           <Button onClick={() => run(() => reset())}>{t('Cancel', 'Anuluj')}</Button>
           {editing ? (

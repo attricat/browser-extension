@@ -3,10 +3,10 @@ export const ext =
   (globalThis as typeof globalThis & { browser?: typeof chrome }).browser ?? chrome;
 export type Library = { list: Listing[]; lexicon: Record<string, string> };
 export type Commands = {
-  connect: [{ base: string }, Identity];
+  openInstance: [{ base: string }, void];
   identity: [{}, Identity | undefined];
   disconnect: [{}, void];
-  catalog: [{}, Library];
+  catalog: [{ locale: 'en' | 'pl' }, Library];
   definition: [{ code: string }, Definition];
   directory: [{}, [string, string][]];
   search: [

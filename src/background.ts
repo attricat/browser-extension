@@ -130,17 +130,21 @@ async function create(c: Connection, key: string, draft: Draft) {
 }
 async function run<K extends keyof Commands>(cmd: K, raw: Commands[K][0], scope?: string) {
   const c = await get<Connection>(CONNECTION);
-  if (cmd === 'identity' || cmd === 'connect') {
+  if (cmd === 'openInstance') {
+    const base = instance((raw as Commands['openInstance'][0]).base);
     const previous = await get<string>('base', ext.storage.local);
-    const address = cmd === 'connect' ? (raw as Commands['connect'][0]).base : previous;
+    if (previous && grant(previous) !== grant(base))
+      await ext.permissions.remove({ origins: [grant(previous)] });
+    // Focusing the new tab closes the popup. Resume setup on the next open.
+    await set('base', base, ext.storage.local);
+    await ext.tabs.create({ url: `${base}/`, active: true });
+    return;
+  }
+  if (cmd === 'identity') {
+    const address = await get<string>('base', ext.storage.local);
     if (!address) return null;
     const base = instance(address);
     if (!(await ext.permissions.contains({ origins: [grant(base)] }))) return null;
-    if (cmd === 'connect') {
-      if (previous && grant(previous) !== grant(base))
-        await ext.permissions.remove({ origins: [grant(previous)] });
-      await set('base', base, ext.storage.local);
-    }
     const next = await identify(base);
     if (c && c.scope !== next.scope) await ext.storage.session.clear();
     await set(CONNECTION, next);
@@ -157,10 +161,8 @@ async function run<K extends keyof Commands>(cmd: K, raw: Commands[K][0], scope?
     const list = z.array(listing).parse(await api(c, 'blueprints'));
     const lexicon: Record<string, string> = {};
     if (list.length) {
-      for (const lang of new Set([
-        'en',
-        c.user.language ?? ext.i18n.getUILanguage().split('-')[0],
-      ])) {
+      const { locale } = raw as Commands['catalog'][0];
+      for (const lang of locale === 'pl' ? ['en', 'pl'] : ['en']) {
         const entries = await api(c, `lexicon/entries?language=${encodeURIComponent(lang)}`).catch(
           () => [],
         );

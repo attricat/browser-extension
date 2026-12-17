@@ -6,7 +6,8 @@
   "scripts": {
     "build": "tsc --noEmit && node build.mjs",
     "test": "node --experimental-strip-types --test tests/*.test.ts",
-    "smoke": "node tests/smoke.mjs"
+    "smoke": "node tests/smoke.mjs",
+    "release:prepare": "pnpm build && pnpm test && pnpm smoke && node publishing/images.mjs && node publishing/pack.mjs"
   },
   "dependencies": {
     "@emotion/react": "^11.14.0",

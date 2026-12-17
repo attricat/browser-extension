@@ -7,9 +7,9 @@ import { randomUUID } from 'node:crypto';
 const root = mkdtempSync(tmpdir() + '/attricat-'),
   extension = root + '/extension';
 cpSync('dist/chromium', extension, { recursive: true });
-// Headless Chromium cannot accept an OS permission prompt. Pre-grant only the fixture host.
+// Headless Chromium cannot accept an OS permission prompt. Pre-grant loopback hosts.
 const manifest = JSON.parse(readFileSync(extension + '/manifest.json'));
-manifest.host_permissions = ['http://127.0.0.1/*'];
+manifest.host_permissions = ['http://127.0.0.1/*', 'http://localhost/*'];
 writeFileSync(extension + '/manifest.json', JSON.stringify(manifest));
 const blueprint = {
   id: randomUUID(),
@@ -34,7 +34,8 @@ const attributes = [
   },
 ];
 const sharing = { ...blueprint, id: randomUUID(), code: 'captures', name: 'Shared captures' };
-const sharedId = randomUUID(),
+const recordId = randomUUID(),
+  sharedId = randomUUID(),
   target = randomUUID();
 attributes.push({
   code: 'parent',
@@ -53,6 +54,8 @@ const server = createServer(async (req, res) => {
     res.setHeader('content-type', 'text/html');
     return res.end('<title>Page title</title><h1>Example article</h1><p>Example paragraph</p>');
   }
+  if (req.url === '/catalog/') return res.end('Sign in');
+  if (req.url === `/catalog/records/${recordId}`) return res.end('Article');
   if (req.url === '/favicon.ico') return res.end();
   requests.push(req.url);
   assert.equal(req.headers.authorization, undefined);
@@ -72,7 +75,7 @@ const server = createServer(async (req, res) => {
         workspace_id: workspace,
         workspace_name: 'Test',
         email: 'test@example.com',
-        language: 'en',
+        language: 'pl-PL',
       });
     case '/catalog/api/blueprints':
       return send([blueprint, sharing]);
@@ -99,7 +102,7 @@ const server = createServer(async (req, res) => {
       let data = '';
       for await (const chunk of req) data += chunk;
       writes.push(JSON.parse(data));
-      return send({ id: randomUUID() });
+      return send({ id: recordId });
     }
     default:
       if (req.url.endsWith('staged-uploads')) {
@@ -133,7 +136,7 @@ try {
     popup = await ctx.newPage();
     popup.on('pageerror', (e) => console.error(e.message.slice(0, 200)));
     await popup.emulateMedia({ colorScheme: 'dark' });
-    await popup.setViewportSize({ width: 412, height: 580 });
+    await popup.setViewportSize({ width: 800, height: 580 });
     await source.bringToFront();
     await popup.goto(`chrome-extension://${id}/popup.html`);
   }
@@ -141,9 +144,24 @@ try {
   const button = (name) => popup.getByRole('button', { name, exact: true });
   const click = (name) => button(name).click();
   const field = (name) => popup.getByLabel(name, { exact: name !== 'Attricat URL' });
+  const switchLanguage = (lang) => popup.locator('select').first().selectOption(lang);
+  await popup.waitForFunction(
+    (width) => document.body.offsetWidth === width / 2,
+    await source.evaluate(() => window.innerWidth),
+  );
+  await switchLanguage('pl');
+  await button('Otwórz Attricat').waitFor();
+  await switchLanguage('en');
   await field('Attricat URL').fill(host + '/catalog');
   assert.equal(requests.length, 0);
-  await click('Connect');
+  const opened = ctx.waitForEvent('page');
+  await click('Open Attricat');
+  const instanceTab = await opened;
+  await instanceTab.waitForURL(host + '/catalog/');
+  await popup.close();
+  assert.equal(requests.length, 0);
+  assert.equal(source.url(), host + '/article?secret=test');
+  await open();
   await button('Sign in to Attricat').waitFor();
   await popup.close();
   await ctx.addCookies([
@@ -154,7 +172,38 @@ try {
   await field('Blueprint').click();
   await popup.getByRole('option', { name: 'Article' }).click();
   await field('Subject').waitFor();
-  assert.equal(await field('Link').inputValue(), host + '/article');
+  await click('Field settings · Notes');
+  await popup.locator('select').first().selectOption('css');
+  await field('CSS selector').fill('p');
+  await click('Apply to this field');
+  await popup.waitForFunction(
+    () => document.querySelector('[aria-label="Notes"]')?.value === 'Example paragraph',
+  );
+  await field('Link').fill('https://example.org/only-here');
+  await popup.close();
+  await source.goto(host.replace('127.0.0.1', 'localhost') + '/article/other');
+  await open();
+  await field('Notes').waitFor();
+  assert.equal(await field('Notes').inputValue(), '');
+  await popup.close();
+  await source.goto(host + '/article/next');
+  await open();
+  await field('Subject').waitFor();
+  assert.equal(await field('Link').inputValue(), host + '/article/next');
+  assert.equal(await field('Notes').inputValue(), 'Example paragraph');
+  assert.equal(await field('Blueprint').count(), 0);
+  const linked = ctx.waitForEvent('page');
+  await popup.getByRole('link', { name: new URL(host).host }).click();
+  const linkedTab = await linked;
+  await linkedTab.waitForURL(host + '/catalog/');
+  await linkedTab.close();
+  await click('Change blueprint');
+  await field('Blueprint').waitFor();
+  await popup.close();
+  await source.goto(host + '/article?secret=test');
+  await open();
+  await field('Subject').waitFor();
+  assert.equal(await field('Link').inputValue(), 'https://example.org/only-here');
   await click('Create record');
   assert.equal(writes.length, 0);
   await click('Save as capture');
@@ -188,11 +237,21 @@ try {
   assert.equal(writes[0].files.length, 1);
   assert.equal(writes[0].values.at(-1).target_record_id, target);
   assert.ok(uploads.length);
+  const recordOpened = ctx.waitForEvent('page');
+  await click('Open record');
+  const recordTab = await recordOpened;
+  await recordTab.waitForURL(`${host}/catalog/records/${recordId}`);
   assert.equal(source.url(), host + '/article?secret=test');
+  await recordTab.close();
+  await source.bringToFront();
   await click('Create another');
   await field('Subject').waitFor();
   assert.equal(await field('Subject').inputValue(), 'Page title');
   await click('Settings');
+  await switchLanguage('auto');
+  await button('Rozłącz lub zmień instancję').waitFor();
+  assert.equal(await popup.locator('html').getAttribute('lang'), 'pl');
+  await switchLanguage('en');
   await field('Sharing blueprint').click();
   await popup.getByRole('option', { name: 'Shared captures' }).click();
   await click('Share · Articles');
@@ -208,7 +267,7 @@ try {
   await popup.getByText('Account or workspace changed. Reopen the clipper.').waitFor();
   assert.equal(writes.length, 2);
   console.log(
-    'PASS: URL-only setup, session sign-in, CSRF, workspace switch, required validation, saved mapping, extraction, URL redaction, draft, file upload, relationships, create and shared captures',
+    'PASS: URL-only setup, locale detection and switching, domain source defaults, session sign-in, CSRF, workspace switch, required validation, saved mapping, extraction, URL redaction, draft, file upload, relationships, create and shared captures',
   );
 } catch (e) {
   console.error(

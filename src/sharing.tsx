@@ -41,8 +41,8 @@ export function Sharing({
       <h2>{t('Workspace captures', 'Szablony przestrzeni')}</h2>
       <small>
         {t(
-          'Use a dedicated blueprint with two string fields: name and configuration. Sharing creates a snapshot including fixed values and selectors, never the draft.',
-          'Użyj schematu z dwoma polami tekstowymi: name i configuration. Udostępniony szablon zawiera stałe i selektory, bez szkicu.',
+          'Choose a separate blueprint with two text fields: name and configuration. Your team gets a copy of the capture, including fixed values and selectors. Your draft stays private.',
+          'Wybierz osobny schemat z dwoma polami tekstowymi: name i configuration. Zespół otrzyma kopię szablonu ze stałymi wartościami i selektorami. Szkic pozostanie prywatny.',
         )}
       </small>
       <Finder

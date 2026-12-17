@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react';
 import { Button, LinearProgress } from '@mui/material';
-import { Camera, Crop, ImagePlus, Trash2, Upload } from 'lucide-react';
-import { bitmap, dataUrl, download, fitShot, images, screenshot, type Page } from './page.ts';
+import { Camera, Crop, Trash2, Upload } from 'lucide-react';
+import { bitmap, dataUrl, download, fitShot, screenshot, type Page } from './page.ts';
 import { Icon, Primary, t, type Report } from './ui.tsx';
 import { MAX_DRAFT, type Attachment, type Attr } from './model.ts';
 
@@ -81,8 +81,7 @@ export function Files({
   source?: string;
   report: Report;
 }) {
-  const [gallery, show] = useState<Awaited<ReturnType<typeof images>>>(),
-    [pending, wait] = useState(false),
+  const [pending, wait] = useState(false),
     [crop, setCrop] = useState('');
   const many = attr.file_policy?.cardinality === 'many';
   function add(items: Attachment[]) {
@@ -97,7 +96,6 @@ export function Files({
       return report(
         t('Attachment too large for this field or draft.', 'Za duży plik dla pola lub szkicu.'),
       );
-    show(undefined);
     change(many ? [...files, ...items] : items.slice(0, 1));
   }
   async function work(fn: () => Promise<void>) {
@@ -162,7 +160,7 @@ export function Files({
           )}
           <div className="row wrap">
             <Button component="label" startIcon={<Upload />}>
-              {t('Upload', 'Plik')}
+              {t('Choose file', 'Wybierz plik')}
               <input
                 hidden
                 type="file"
@@ -184,34 +182,14 @@ export function Files({
                 }}
               />
             </Button>
-            <Button
-              startIcon={<ImagePlus />}
-              onClick={() =>
-                gallery ? show(undefined) : work(async () => show(await images(page)))
-              }
-            >
-              {t('Page images', 'Obrazy strony')}
-            </Button>
             <Button startIcon={<Camera />} onClick={() => shot(false)}>
-              {t('Screen', 'Ekran')}
+              {t('Visible area', 'Widoczna część strony')}
             </Button>
             <Button startIcon={<Crop />} onClick={() => shot(false, true)}>
-              {t('Area', 'Obszar')}
+              {t('Select area', 'Zaznacz obszar')}
             </Button>
             <Button onClick={() => shot(true)}>{t('Full page', 'Cała strona')}</Button>
           </div>
-          {gallery && (
-            <div className="gallery">
-              {!gallery.length && t('No images available', 'Brak obrazów')}
-              {gallery.map((item, i) => (
-                <Button key={i} onClick={() => remote(item.url)}>
-                  {item.preview && <img alt="" className="thumb" src={item.preview} />}
-                  {item.name || new URL(item.url).pathname.split('/').pop() || 'Image'} ·{' '}
-                  {item.width}×{item.height} · {new URL(item.url).hostname}
-                </Button>
-              ))}
-            </div>
-          )}
         </>
       )}
     </div>

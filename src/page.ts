@@ -137,40 +137,6 @@ export async function readPage(page: Page, rules: Rule[]) {
     }),
   );
 }
-export async function images(page: Page) {
-  await verify(page);
-  return (
-    (
-      await ext.scripting.executeScript({
-        target: { tabId: page.id },
-        func: () =>
-          Array.from(document.images)
-            .filter((i) => i.naturalWidth > 0 && /^https?:/.test(i.currentSrc || i.src))
-            .slice(0, 100)
-            .map((i) => {
-              let preview = '';
-              try {
-                const canvas = document.createElement('canvas'),
-                  ratio = Math.min(80 / i.naturalWidth, 80 / i.naturalHeight, 1);
-                canvas.width = Math.max(1, i.naturalWidth * ratio);
-                canvas.height = Math.max(1, i.naturalHeight * ratio);
-                canvas.getContext('2d')!.drawImage(i, 0, 0, canvas.width, canvas.height);
-                preview = canvas.toDataURL('image/jpeg', 0.65);
-              } catch {
-                /* Cross-origin images retain their alt text and dimensions. */
-              }
-              return {
-                url: i.currentSrc || i.src,
-                name: i.alt.slice(0, 100),
-                width: i.naturalWidth,
-                height: i.naturalHeight,
-                preview,
-              };
-            }),
-      })
-    )[0].result ?? []
-  );
-}
 export const dataUrl = (blob: Blob) =>
   new Promise<string>((resolve, reject) => {
     const reader = new FileReader();

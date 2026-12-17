@@ -1,0 +1,11 @@
+Add parts to your team’s Attricat catalog directly from a supplier’s website.
+
+Save the name, part number and supplier link for a 6205-2RS bearing in one record. Attach a screenshot of the technical drawing or a data sheet from your computer. If your blueprint includes relationship fields, link the bearing to its supplier and the machines it fits.
+
+Open the clipper, choose a blueprint and set a source for each field. You can use the page title for the part name, copy selected text into a note or use a CSS selector to pick out the part number.
+
+The clipper remembers these settings for that site and blueprint. On the next product page, open the clipper and check the values it filled in before you save. You can also save your settings as a named capture and share a copy with your team.
+
+You need an Attricat account, a published blueprint and permission to create records. Enter your Attricat URL and sign in through your browser. The clipper keeps drafts in your browser and sends the fields and attachments to Attricat when you create the record.
+
+Available in English and Polish.
